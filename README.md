@@ -1,19 +1,18 @@
-# Puente de investigación y razonamiento
-Servidor MCP de uso personal para Claude u otros clientes MCP; ChatGPT usa el puente privado asociado.
+# Puente privado: Tavily y Nemotron Super VL
 
-## Variables de entorno en Render
-- `MCP_SECRET`, `GEMINI_API_KEY` y, opcionalmente, `GEMINI_MODEL`: se conservan.
-- `TAVILY_API_KEY`: clave de búsqueda web (usar plan gratuito sin recarga automática).
-- `EXA_API_KEY`: segunda fuente de búsqueda opcional (usar plan gratuito; no autorizar facturación).
-- `NVIDIA_API_KEY`: clave de NVIDIA Build para los endpoints gratuitos de Kimi K3.1 Pro y Nemotron 3 Ultra.
+Servidor MCP personal con exactamente dos herramientas. No utiliza Gemini, Kimi ni Nemotron Ultra.
 
-No coloque las claves en GitHub ni en la URL del servidor.
+## Variables en Render
+- `MCP_SECRET`: conserva la ruta privada existente.
+- `TAVILY_API_KEY`: buscador gratuito sin recargas automáticas.
+- `NVIDIA_API_KEY`: acceso gratuito a NVIDIA Build.
 
-## Herramientas MCP
-- `preguntar_a_gemini(pregunta, investigar=false)`: una llamada a Gemini. `investigar=true` recupera fuentes públicas mediante Coinbase (cotización actual de BTC) y, para investigación general, los buscadores configurados. Si el cliente tiene el esquema anterior, el prefijo explícito `[INVESTIGAR_WEB]` activa el modo de investigación.
-- `razonar_con_nvidia(pregunta, modelo="kimi")`: selecciona `kimi` o `nemotron`. Realiza una llamada al modelo seleccionado, sin búsqueda web automática.
+No suba las claves a GitHub. No se activan servicios de pago.
 
-Las fuentes de investigación se muestran por separado. No envíe información privada al buscador ni secretos a los modelos. Los límites gratuitos pueden variar y los servicios pueden rechazar peticiones al alcanzar su cuota.
+## Herramientas
+- `investigar_en_internet(pregunta)`: busca fuentes web públicas usando Tavily; no llama a un modelo de IA. Devuelve URLs y extractos que deben comprobarse.
+- `razonar_con_nvidia(pregunta)`: una consulta a Nemotron 3.5 Super VL para razonar o programar, sin búsqueda web automática.
 
-## Pruebas
-`python -m unittest -v test_server` usa respuestas simuladas y no consume créditos.
+Cada llamada es independiente. No se envían datos privados o secretos sin permiso. No se realizan reintentos automáticos ni se cambia de proveedor.
+
+Pruebas sin consumo de créditos: `python -m unittest -v test_server`.
