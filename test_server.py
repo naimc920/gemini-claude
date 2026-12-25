@@ -110,6 +110,23 @@ class ServerTests(unittest.TestCase):
             self.assertEqual(http.call_args.kwargs["payload"]["model"], expected)
         self.assertEqual(http.call_count, 2)
 
+    @patch.object(server, "NVIDIA_API_KEY", "fake-nvidia-test")
+    @patch.object(server, "_json_http")
+    def test_nvidia_diagnostic_no_retry_or_secret(self, http):
+        http.side_effect = server.ResearchError("private detail", 403)
+        result = server._nvidia("Prueba breve", "nemotron")
+        self.assertIn("403", result)
+        self.assertNotIn("private detail", result)
+        http.assert_called_once()
+        self.assertEqual(http.call_args.kwargs["payload"]["reasoning_effort"], "medium")
+
+    @patch.object(server, "NVIDIA_API_KEY", "fake-nvidia-test")
+    @patch.object(server, "_json_http")
+    def test_kimi_small_request_reduces_reasoning(self, http):
+        http.return_value = {"choices": [{"message": {"content": "OK"}}]}
+        self.assertIn("OK", server._nvidia("2+2", "kimi"))
+        self.assertEqual(http.call_args.kwargs["payload"]["reasoning_effort"], "low")
+
 
 if __name__ == "__main__":
     unittest.main()

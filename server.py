@@ -45,7 +45,11 @@ def _config(investigar: bool) -> types.GenerateContentConfig:
 
 
 class ResearchError(Exception):
-    """Fallo controlado de una fuente de investigación."""
+    """Fallo controlado de un proveedor; no incluye secretos ni cuerpo HTTP."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -67,8 +71,8 @@ def _json_http(url, *, headers=None, payload=None, timeout=15):
     except (HTTPError, URLError, TimeoutError, ValueError) as exc:
         code = getattr(exc, "code", None)
         if code == 429:
-            raise ResearchError("La fuente web alcanzó su límite de consultas.") from None
-        raise ResearchError("La fuente web no está disponible en esta consulta.") from None
+            raise ResearchError("La fuente web alcanzó su límite de consultas.", 429) from None
+        raise ResearchError("La fuente web no está disponible en esta consulta.", code if isinstance(code, int) else None) from None
 
 
 def _btc_price(pregunta):
@@ -244,12 +248,13 @@ def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
         "model": NVIDIA_MODELS[modelo],
         "messages": [{"role": "user", "content": pregunta}],
         "stream": False,
-        "max_tokens": 8192,
+        "max_tokens": 4096 if len(pregunta) < 300 else 8192,
     }
     if modelo == "nemotron":
         payload["chat_template_kwargs"] = {"enable_thinking": True}
+        payload["reasoning_effort"] = "medium" if len(pregunta) < 300 else "high"
     else:
-        payload["reasoning_effort"] = "high"
+        payload["reasoning_effort"] = "low" if len(pregunta) < 300 else "high"
     try:
         result = _json_http(
             "https://integrate.api.nvidia.com/v1/chat/completions",
@@ -262,8 +267,13 @@ def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
             return f"{NVIDIA_MODELS[modelo]} no devolvió una respuesta final."
         # No se devuelven los razonamientos internos ni los detalles de autenticación.
         return f"Modelo: {NVIDIA_MODELS[modelo]}\n\n{answer}"
-    except (ResearchError, KeyError, IndexError, TypeError):
-        return f"No se pudo consultar {NVIDIA_MODELS[modelo]}; revise la cuota y conexión de NVIDIA."
+    except ResearchError as exc:
+        status = exc.status
+        logger.warning("NVIDIA API error (%s): %s", modelo, status or "timeout/network")
+        detail = {400: "solicitud no aceptada", 401: "clave no válida", 403: "acceso no autorizado", 404: "modelo no disponible", 429: "límite de uso alcanzado", 500: "error interno", 502: "pasarela no disponible", 503: "servicio temporalmente no disponible", 504: "tiempo de espera agotado"}.get(status, "error de red o tiempo de espera")
+        return f"ERROR NVIDIA {status or 'RED'} ({modelo}): {detail}."
+    except (KeyError, IndexError, TypeError):
+        return f"NVIDIA devolvió una respuesta inesperada para {modelo}."
 
 
 @mcp.tool
