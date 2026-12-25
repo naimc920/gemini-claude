@@ -127,6 +127,18 @@ class ServerTests(unittest.TestCase):
         self.assertIn("OK", server._nvidia("2+2", "kimi"))
         self.assertEqual(http.call_args.kwargs["payload"]["reasoning_effort"], "low")
 
+    @patch.object(server, "NVIDIA_API_KEY", "fake-nvidia-test")
+    @patch.object(server, "_json_http")
+    def test_nvidia_404_reads_catalog_without_retrying_inference(self, http):
+        http.side_effect = [server.ResearchError("private detail", 404),
+                            {"data": [{"id": "nvidia/nemotron-example"}]}]
+        result = server._nvidia("Prueba", "nemotron")
+        self.assertIn("404", result)
+        self.assertIn("no enumera", result)
+        self.assertIn("nvidia/nemotron-example", result)
+        self.assertEqual(http.call_count, 2)
+        self.assertEqual(http.call_args.args[0], "https://integrate.api.nvidia.com/v1/models")
+
 
 if __name__ == "__main__":
     unittest.main()

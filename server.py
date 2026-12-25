@@ -233,6 +233,28 @@ def preguntar_a_gemini(pregunta: str, investigar: bool = False) -> str:
     return _preguntar(pregunta, investigar)
 
 
+def _catalogo_nvidia(modelo):
+    try:
+        result = _json_http(
+            "https://integrate.api.nvidia.com/v1/models",
+            headers={"Authorization": f"Bearer {NVIDIA_API_KEY}"},
+            timeout=15,
+        )
+        ids = sorted({item["id"] for item in result.get("data", [])
+                      if isinstance(item, dict) and isinstance(item.get("id"), str)})
+        if not ids:
+            return "Catálogo accesible, pero sin modelos enumerados."
+        expected = NVIDIA_MODELS[modelo]
+        related = [x for x in ids if re.search(r"kimi" if modelo == "kimi" else r"nemotron", x, re.I)]
+        return (f"Catálogo NVIDIA: {'sí' if expected in ids else 'no'} enumera {expected}. "
+                f"Identificadores relacionados: {', '.join(related[:20]) or 'ninguno'}. "
+                "La presencia en el catálogo no garantiza inferencia disponible ni coste cero.")
+    except ResearchError as exc:
+        return f"No se obtuvo el catálogo NVIDIA ({exc.status or 'red'})."
+    except (AttributeError, TypeError):
+        return "NVIDIA devolvió un catálogo inesperado."
+
+
 def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
     if modelo not in NVIDIA_MODELS:
         return "Modelo no válido: seleccione kimi o nemotron."
@@ -271,7 +293,7 @@ def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
         status = exc.status
         logger.warning("NVIDIA API error (%s): %s", modelo, status or "timeout/network")
         detail = {400: "solicitud no aceptada", 401: "clave no válida", 403: "acceso no autorizado", 404: "modelo no disponible", 429: "límite de uso alcanzado", 500: "error interno", 502: "pasarela no disponible", 503: "servicio temporalmente no disponible", 504: "tiempo de espera agotado"}.get(status, "error de red o tiempo de espera")
-        return f"ERROR NVIDIA {status or 'RED'} ({modelo}): {detail}."
+        return f"ERROR NVIDIA {status or 'RED'} ({modelo}): {detail}." + (" " + _catalogo_nvidia(modelo) if status == 404 else "")
     except (KeyError, IndexError, TypeError):
         return f"NVIDIA devolvió una respuesta inesperada para {modelo}."
 
