@@ -108,7 +108,7 @@ class ServerTests(unittest.TestCase):
             self.assertIn("Respuesta", result)
             self.assertNotIn("No mostrar", result)
             self.assertEqual(http.call_args.kwargs["payload"]["model"], expected)
-        self.assertEqual(http.call_count, 2)
+        self.assertEqual(http.call_count, len(server.NVIDIA_MODELS))
 
     @patch.object(server, "NVIDIA_API_KEY", "fake-nvidia-test")
     @patch.object(server, "_json_http")

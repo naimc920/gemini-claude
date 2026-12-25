@@ -20,6 +20,7 @@ NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "").strip()
 NVIDIA_MODELS = {
     "kimi": "moonshotai/kimi-k3.1-pro",
     "nemotron": "nvidia/nemotron-3-ultra-550b-a55b",
+    "super": "nvidia/nemotron-3.5-super-vl-120b-a12b",
 }
 RESEARCH_PREFIX = "[INVESTIGAR_WEB]"
 
@@ -257,7 +258,7 @@ def _catalogo_nvidia(modelo):
 
 def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
     if modelo not in NVIDIA_MODELS:
-        return "Modelo no válido: seleccione kimi o nemotron."
+        return "Modelo no válido: seleccione kimi, nemotron o super."
     if not pregunta.strip():
         return "Introduzca una pregunta."
     if not NVIDIA_API_KEY:
@@ -299,9 +300,9 @@ def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
 
 
 @mcp.tool
-def razonar_con_nvidia(pregunta: str, modelo: Literal["kimi", "nemotron"] = "kimi") -> str:
+def razonar_con_nvidia(pregunta: str, modelo: Literal["kimi", "nemotron", "super"] = "kimi") -> str:
     """Obtiene una segunda opinión sobre razonamiento o programación mediante
-    NVIDIA NIM. Selecciona kimi (Kimi K3.1 Pro) o nemotron (Nemotron 3 Ultra).
+    NVIDIA NIM. Selecciona kimi (Kimi K3.1 Pro) nemotron (Nemotron 3 Ultra) o super (Nemotron 3.5 Super VL).
     Utiliza solo cuando el usuario solicita comparar; no envía claves ni datos
     privados sin autorización y no accede automáticamente a la web.
     """
