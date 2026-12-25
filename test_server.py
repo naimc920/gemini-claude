@@ -41,4 +41,15 @@ class ServerTests(unittest.TestCase):
     def test_only_super(self):
         self.assertEqual(list(server.NVIDIA_MODELS),['super'])
 
+    @patch.object(server,'NVIDIA_API_KEY','fake')
+    @patch.object(server,'_json_http')
+    def test_candidate_probe(self,http):
+        f=server.probar_modelo_nvidia.fn if hasattr(server.probar_modelo_nvidia,'fn') else server.probar_modelo_nvidia
+        self.assertIn('no autorizado',f('kimi'))
+        http.assert_not_called()
+        http.return_value={'choices':[{'message':{'content':'30'}}]}
+        self.assertIn('30',f('step5'))
+        self.assertEqual(http.call_args.kwargs['payload']['model'],'stepfun-ai/step-5-preview')
+        http.assert_called_once()
+
 if __name__=='__main__':unittest.main()
