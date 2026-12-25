@@ -165,7 +165,7 @@ def _nvidia(pregunta: str, modelo: str = "super", imagen: str | None = None) -> 
             "https://integrate.api.nvidia.com/v1/chat/completions",
             headers={"Authorization": f"Bearer {NVIDIA_API_KEY}", "Content-Type": "application/json"},
             payload=payload,
-            timeout=80,
+            timeout=120 if modelo == "inkling" else 80,
         )
         answer = result["choices"][0]["message"].get("content")
         if not isinstance(answer, str) or not answer.strip():
