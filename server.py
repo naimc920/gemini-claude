@@ -4,6 +4,9 @@ import binascii
 import logging
 import os
 import re
+import time
+from uuid import uuid4
+from threading import Lock
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
@@ -165,7 +168,7 @@ def _nvidia(pregunta: str, modelo: str = "super", imagen: str | None = None) -> 
             "https://integrate.api.nvidia.com/v1/chat/completions",
             headers={"Authorization": f"Bearer {NVIDIA_API_KEY}", "Content-Type": "application/json"},
             payload=payload,
-            timeout=120 if modelo == "inkling" else 80,
+            timeout=300,
         )
         answer = result["choices"][0]["message"].get("content")
         if not isinstance(answer, str) or not answer.strip():
@@ -181,16 +184,73 @@ def _nvidia(pregunta: str, modelo: str = "super", imagen: str | None = None) -> 
         return f"NVIDIA devolvió una respuesta inesperada para {modelo}."
 
 
+# Cada llamada MCP tiene un límite externo de 120 segundos. Conservamos el
+# trabajo en memoria temporalmente para que los modelos dispongan de 300 s
+# sin repetir solicitudes ni bloquear el transporte HTTP.
+_JOBS = {}
+_JOBS_LOCK = Lock()
+_JOB_POOL = ThreadPoolExecutor(max_workers=4)
+_JOB_LIMIT = 4
+_JOB_TTL = 900
+_POLL_WAIT = 50
+
+
+def _job_result(job_id, future):
+    try:
+        return future.result(timeout=_POLL_WAIT)
+    except TimeoutError:
+        return (f"PENDIENTE | consulta_id: {job_id}\n"
+                "La consulta original sigue en ejecución. Llame consultar_progreso "
+                "con este mismo consulta_id; no vuelva a enviar la pregunta. "
+                "Repita hasta obtener los resultados definitivos.")
+    except Exception:
+        logger.warning("Error controlado en consulta asíncrona.")
+        return "No se pudo completar la consulta."
+
+
+def _submit_job(func, *args):
+    now = time.monotonic()
+    with _JOBS_LOCK:
+        for key, (created, future) in list(_JOBS.items()):
+            if future.done() and now - created > _JOB_TTL:
+                del _JOBS[key]
+        if sum(not future.done() for _, future in _JOBS.values()) >= _JOB_LIMIT:
+            return "El servidor está ocupado; no se envió una consulta nueva."
+        # Acota también las respuestas terminadas que conserva en memoria.
+        for key in list(_JOBS):
+            if len(_JOBS) < 32:
+                break
+            if _JOBS[key][1].done():
+                del _JOBS[key]
+        job_id = uuid4().hex
+        future = _JOB_POOL.submit(func, *args)
+        _JOBS[job_id] = (now, future)
+    return _job_result(job_id, future)
+
+
+@mcp.tool
+def consultar_progreso(consulta_id: str) -> str:
+    """Recupera la consulta NVIDIA original; no consume otra solicitud a NVIDIA.
+    Si devuelve PENDIENTE, vuelva a consultar el mismo ID hasta obtener resultado.
+    """
+    if not re.fullmatch(r"[a-f0-9]{32}", consulta_id):
+        return "Identificador de consulta inválido."
+    with _JOBS_LOCK:
+        entry = _JOBS.get(consulta_id)
+    if entry is None:
+        return "Consulta no encontrada; pudo caducar o reiniciarse el servidor."
+    return _job_result(consulta_id, entry[1])
+
+
 @mcp.tool
 def razonar_con_nvidia(pregunta: str, modelo: Literal["super", "inkling"] = "super") -> str:
     """Consulta Nemotron 3.5 Super VL o Inkling 2 Small por NVIDIA NIM para razonamiento y código.
     No usa búsqueda web automática. El comando /agentes solicita ambos modelos y una comparación de ChatGPT. No envía datos privados o secretos.
     """
-    return _nvidia(pregunta, modelo)
+    return _submit_job(_nvidia, pregunta, modelo)
 
 
-@mcp.tool
-def dirigir_agentes(pregunta: str) -> str:
+def _dirigir_agentes(pregunta: str) -> str:
     """Consulta en paralelo a Inkling y Nemotron con la misma pregunta pública.
     Devuelve las respuestas reales, en orden, para que ChatGPT supervise y sintetice.
     No usa búsqueda web implícita ni modifica el razonamiento de los modelos.
@@ -212,13 +272,23 @@ def dirigir_agentes(pregunta: str) -> str:
 
 
 @mcp.tool
+def dirigir_agentes(pregunta: str) -> str:
+    """Delega simultáneamente a Inkling y Nemotron, sin repetir consultas.
+    Ante PENDIENTE use consultar_progreso con el ID hasta obtener las dos respuestas.
+    """
+    if not isinstance(pregunta, str) or not pregunta.strip() or len(pregunta) > 20000:
+        return "Introduzca una pregunta pública de hasta 20000 caracteres."
+    return _submit_job(_dirigir_agentes, pregunta)
+
+
+@mcp.tool
 def analizar_imagen_nvidia(pregunta: str, imagen_data: str, modelo: Literal["super", "inkling"] = "super", autorizacion: bool = False) -> str:
     """Analiza una imagen PNG/JPEG/WebP no confidencial ni con datos personales,
     enviada explícitamente para comparar con NVIDIA. Requiere autorización y no guarda archivos.
     """
     if not autorizacion:
         return "No se envió la imagen: falta autorización explícita del usuario."
-    return _nvidia(pregunta, modelo, imagen_data)
+    return _submit_job(_nvidia, pregunta, modelo, imagen_data)
 
 
 if __name__ == "__main__":
