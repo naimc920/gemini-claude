@@ -63,4 +63,18 @@ class ServerTests(unittest.TestCase):
         self.assertIsNone(server._precio_btc_actual('Precio de Bitcoin ayer y hoy'))
         http.assert_not_called()
 
+    @patch.object(server,'NVIDIA_API_KEY','fake')
+    @patch.object(server,'_json_http')
+    def test_image_shape_and_consent(self,http):
+        import base64
+        image='data:image/png;base64,'+base64.b64encode(b"\x89PNG\r\n\x1a\nfixture").decode()
+        f=server.analizar_imagen_nvidia.fn if hasattr(server.analizar_imagen_nvidia,'fn') else server.analizar_imagen_nvidia
+        self.assertIn('autorización',f('Describe',image,'super',False))
+        http.assert_not_called()
+        http.return_value={'choices':[{'message':{'content':'Red'}}]}
+        self.assertIn('Red',f('Describe',image,'super',True))
+        self.assertEqual(http.call_args.kwargs['payload']['messages'][-1]['content'][1]['image_url']['url'],image)
+        self.assertIn('Imagen no válida',f('Describe','data:image/png;base64,AAA=','inkling',True))
+        self.assertEqual(http.call_count,1)
+
 if __name__=='__main__':unittest.main()

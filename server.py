@@ -1,4 +1,6 @@
 import json
+import base64
+import binascii
 import logging
 import os
 import re
@@ -113,7 +115,24 @@ def investigar_en_internet(pregunta: str) -> str:
     )
 
 
-def _nvidia(pregunta: str, modelo: str = "super") -> str:
+def _imagen_valida(data: str) -> bool:
+    if not isinstance(data, str) or len(data) > 2_800_000:
+        return False
+    match=re.fullmatch(r"data:image/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)",data)
+    if not match:
+        return False
+    try:
+        raw=base64.b64decode(match.group(2),validate=True)
+    except (ValueError,binascii.Error):
+        return False
+    if not raw or len(raw)>2*1024*1024:
+        return False
+    return ((match.group(1)=="png" and raw.startswith(b"\x89PNG\r\n\x1a\n")) or
+            (match.group(1)=="jpeg" and raw.startswith(b"\xff\xd8\xff")) or
+            (match.group(1)=="webp" and raw.startswith(b"RIFF") and raw[8:12]==b"WEBP"))
+
+
+def _nvidia(pregunta: str, modelo: str = "super", imagen: str | None = None) -> str:
     if modelo not in NVIDIA_MODELS:
         return "Modelo no válido: seleccione super o inkling."
     if not pregunta.strip():
@@ -123,12 +142,18 @@ def _nvidia(pregunta: str, modelo: str = "super") -> str:
             "NVIDIA todavía no está conectado. Configure NVIDIA_API_KEY en Render "
             "con una clave de los endpoints gratuitos para desarrollo."
         )
+    if imagen is not None and not _imagen_valida(imagen):
+        return "Imagen no válida: use PNG, JPEG o WebP de hasta 2 MiB."
+    contenido = pregunta if imagen is None else [
+        {"type":"text","text":pregunta},
+        {"type":"image_url","image_url":{"url":imagen}},
+    ]
     # No se invocan proveedores ni modelos alternativos si la solicitud falla.
     payload = {
         "model": NVIDIA_MODELS[modelo],
         "messages": [
             {"role": "system", "content": "Razonamiento riguroso. Entrega una respuesta final breve y directa, sin repetir la pregunta ni añadir relleno. Respeta el nivel de detalle que el usuario pida; no sacrifiques exactitud, condiciones importantes ni comprobaciones por ser breve."},
-            {"role": "user", "content": pregunta},
+            {"role": "user", "content": contenido},
         ],
         "stream": False,
         "max_tokens": 4096 if len(pregunta) < 300 else 8192,
@@ -158,9 +183,19 @@ def _nvidia(pregunta: str, modelo: str = "super") -> str:
 @mcp.tool
 def razonar_con_nvidia(pregunta: str, modelo: Literal["super", "inkling"] = "super") -> str:
     """Consulta Nemotron 3.5 Super VL o Inkling 2 Small por NVIDIA NIM para razonamiento y código.
-    No usa búsqueda web automática ni envía datos privados sin autorización.
+    No usa búsqueda web automática. El comando /agentes solicita ambos modelos y una comparación de ChatGPT. No envía datos privados o secretos.
     """
     return _nvidia(pregunta, modelo)
+
+
+@mcp.tool
+def analizar_imagen_nvidia(pregunta: str, imagen_data: str, modelo: Literal["super", "inkling"] = "super", autorizacion: bool = False) -> str:
+    """Analiza una imagen PNG/JPEG/WebP no confidencial ni con datos personales,
+    enviada explícitamente para comparar con NVIDIA. Requiere autorización y no guarda archivos.
+    """
+    if not autorizacion:
+        return "No se envió la imagen: falta autorización explícita del usuario."
+    return _nvidia(pregunta, modelo, imagen_data)
 
 
 if __name__ == "__main__":
