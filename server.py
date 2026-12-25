@@ -5,6 +5,7 @@ import logging
 import os
 import re
 from datetime import datetime, timezone
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
@@ -186,6 +187,28 @@ def razonar_con_nvidia(pregunta: str, modelo: Literal["super", "inkling"] = "sup
     No usa búsqueda web automática. El comando /agentes solicita ambos modelos y una comparación de ChatGPT. No envía datos privados o secretos.
     """
     return _nvidia(pregunta, modelo)
+
+
+@mcp.tool
+def dirigir_agentes(pregunta: str) -> str:
+    """Consulta en paralelo a Inkling y Nemotron con la misma pregunta pública.
+    Devuelve las respuestas reales, en orden, para que ChatGPT supervise y sintetice.
+    No usa búsqueda web implícita ni modifica el razonamiento de los modelos.
+    """
+    if not isinstance(pregunta, str) or not pregunta.strip() or len(pregunta) > 20000:
+        return "Introduzca una pregunta pública de hasta 20000 caracteres."
+    def consultar(modelo):
+        try:
+            return _nvidia(pregunta, modelo)
+        except Exception:
+            logger.warning("Error controlado al consultar %s", modelo)
+            return "No se pudo completar la consulta."
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        inkling, super_vl = list(executor.map(consultar, ("inkling", "super")))
+    return ("1. Inkling 2 Small\n" + inkling + "\n\n2. Nemotron 3.5 Super VL\n" + super_vl +
+            "\n\n3. ChatGPT (director): verifica lo esencial y da una conclusión breve; "
+            "no repitas una solución completa salvo que el usuario pida razonamiento independiente. "
+            "\n4. Comparación final: indica coincidencias, discrepancias y errores verificables, sin inventar resultados.")
 
 
 @mcp.tool
