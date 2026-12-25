@@ -28,7 +28,7 @@ client = genai.Client(
     api_key=os.environ["GEMINI_API_KEY"],
     http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
 )
-mcp = FastMCP("Gemini")
+mcp = FastMCP("Agentes Laboratorio")
 logger = logging.getLogger(__name__)
 
 
@@ -307,6 +307,22 @@ def razonar_con_nvidia(pregunta: str, modelo: Literal["kimi", "nemotron", "super
     privados sin autorización y no accede automáticamente a la web.
     """
     return _nvidia(pregunta, modelo)
+
+
+@mcp.tool
+def buscar_en_tavily(pregunta: str) -> str:
+    """Consulta Tavily directamente con búsqueda básica, independiente de Gemini."""
+    if not TAVILY_API_KEY:
+        return "ERROR TAVILY: clave no configurada."
+    try:
+        resultados = _tavily_search(pregunta)
+        if not resultados:
+            return "ERROR TAVILY: sin fuentes."
+        return json.dumps(resultados, ensure_ascii=False)
+    except ResearchError as exc:
+        return f"ERROR TAVILY {exc.status or 'RED'}: consulta no disponible."
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return "ERROR TAVILY: respuesta inesperada."
 
 
 if __name__ == "__main__":
