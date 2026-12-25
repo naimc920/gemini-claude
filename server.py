@@ -4,11 +4,12 @@ import os
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from fastmcp import FastMCP
+from typing import Literal
 
 SECRET = os.environ["MCP_SECRET"]
 TAVILY_API_KEY = os.getenv("TAVILY_API_KEY", "").strip()
 NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "").strip()
-NVIDIA_MODELS = {"super": "nvidia/nemotron-3.5-super-vl-120b-a12b"}
+NVIDIA_MODELS = {"super": "nvidia/nemotron-3.5-super-vl-120b-a12b", "inkling": "thinkingmachines/inkling-2-small"}
 mcp = FastMCP("Investigación y razonamiento")
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ def investigar_en_internet(pregunta: str) -> str:
 
 def _nvidia(pregunta: str, modelo: str = "super") -> str:
     if modelo not in NVIDIA_MODELS:
-        return "Modelo no válido: solo Super VL está habilitado."
+        return "Modelo no válido: seleccione super o inkling."
     if not pregunta.strip():
         return "Introduzca una pregunta."
     if not NVIDIA_API_KEY:
@@ -122,37 +123,11 @@ def _nvidia(pregunta: str, modelo: str = "super") -> str:
 
 
 @mcp.tool
-def razonar_con_nvidia(pregunta: str) -> str:
-    """Consulta exclusivamente Nemotron 3.5 Super VL por NVIDIA NIM para razonamiento y código.
+def razonar_con_nvidia(pregunta: str, modelo: Literal["super", "inkling"] = "super") -> str:
+    """Consulta Nemotron 3.5 Super VL o Inkling 2 Small por NVIDIA NIM para razonamiento y código.
     No usa búsqueda web automática ni envía datos privados sin autorización.
     """
-    return _nvidia(pregunta)
-
-
-# Temporary evaluation, not exposed by the ChatGPT connector.
-_CANDIDATOS = {
-    "step5": ("stepfun-ai/step-5-preview", {}),
-    "inkling": ("thinkingmachines/inkling-2-small", {"reasoning_effort": "low"}),
-    "glm": ("z-ai/glm-5.3-flash", {}),
-    "mistral": ("mistralai/mistral-large-4-1t-a52b", {"reasoning_effort": "low"}),
-    "minimax": ("minimaxai/minimax-m3.1-flash", {}),
-}
-
-@mcp.tool
-def probar_modelo_nvidia(candidato: str) -> str:
-    """Prueba temporal de disponibilidad. Solo cinco candidatos gratuitos preseleccionados y pregunta fija."""
-    if candidato not in _CANDIDATOS or not NVIDIA_API_KEY:
-        return "Candidato no autorizado o falta NVIDIA_API_KEY."
-    model, options = _CANDIDATOS[candidato]
-    payload = {"model":model,"messages":[{"role":"user","content":"En Python, ¿qué imprime sum(x*x for x in range(1, 5))? Responde solo el número."}],"max_tokens":2048,"stream":False,**options}
-    try:
-        result=_json_http("https://integrate.api.nvidia.com/v1/chat/completions",headers={"Authorization":f"Bearer {NVIDIA_API_KEY}","Content-Type":"application/json"},payload=payload,timeout=110)
-        answer=result["choices"][0]["message"].get("content")
-        return f"Modelo: {model}\nRespuesta: {answer}" if isinstance(answer,str) and answer else f"{model}: sin respuesta final"
-    except ResearchError as exc:
-        return f"{model}: ERROR {exc.status or 'RED/TIEMPO'}"
-    except (KeyError,IndexError,TypeError):
-        return f"{model}: respuesta inesperada"
+    return _nvidia(pregunta, modelo)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-# Puente privado: Tavily y Nemotron Super VL
+# Puente privado: Tavily, Nemotron Super VL e Inkling 2 Small
 
 Servidor MCP personal con exactamente dos herramientas. No utiliza Gemini, Kimi ni Nemotron Ultra.
 
@@ -11,7 +11,7 @@ No suba las claves a GitHub. No se activan servicios de pago.
 
 ## Herramientas
 - `investigar_en_internet(pregunta)`: busca fuentes web públicas usando Tavily; no llama a un modelo de IA. Devuelve URLs y extractos que deben comprobarse.
-- `razonar_con_nvidia(pregunta)`: una consulta a Nemotron 3.5 Super VL para razonar o programar, sin búsqueda web automática.
+- `razonar_con_nvidia(pregunta, modelo="super")`: una consulta a Nemotron 3.5 Super VL (`super`) o Inkling 2 Small (`inkling`) para razonar o programar, sin búsqueda web automática.
 
 Cada llamada es independiente. No se envían datos privados o secretos sin permiso. No se realizan reintentos automáticos ni se cambia de proveedor.
 
