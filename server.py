@@ -21,6 +21,7 @@ NVIDIA_MODELS = {
     "kimi": "moonshotai/kimi-k3.1-pro",
     "nemotron": "nvidia/nemotron-3-ultra-550b-a55b",
     "super": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+    "minimax": "minimaxai/minimax-m3.1-flash",
 }
 RESEARCH_PREFIX = "[INVESTIGAR_WEB]"
 
@@ -246,7 +247,7 @@ def _catalogo_nvidia(modelo):
         if not ids:
             return "Catálogo accesible, pero sin modelos enumerados."
         expected = NVIDIA_MODELS[modelo]
-        related = [x for x in ids if re.search(r"kimi" if modelo == "kimi" else r"nemotron", x, re.I)]
+        related = [x for x in ids if re.search(r"kimi" if modelo == "kimi" else r"minimax" if modelo == "minimax" else r"nemotron", x, re.I)]
         return (f"Catálogo NVIDIA: {'sí' if expected in ids else 'no'} enumera {expected}. "
                 f"Identificadores relacionados: {', '.join(related[:20]) or 'ninguno'}. "
                 "La presencia en el catálogo no garantiza inferencia disponible ni coste cero.")
@@ -258,7 +259,7 @@ def _catalogo_nvidia(modelo):
 
 def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
     if modelo not in NVIDIA_MODELS:
-        return "Modelo no válido: seleccione kimi, nemotron o super."
+        return "Modelo no válido: seleccione kimi, nemotron, super o minimax."
     if not pregunta.strip():
         return "Introduzca una pregunta."
     if not NVIDIA_API_KEY:
@@ -273,7 +274,10 @@ def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
         "stream": False,
         "max_tokens": 4096 if len(pregunta) < 300 else 8192,
     }
-    if modelo == "nemotron":
+    if modelo == "minimax":
+        # Configuración de la llamada documentada por NVIDIA; razonamiento predeterminado.
+        payload.update({"temperature": 1.0, "top_p": 0.95, "max_tokens": 16384})
+    elif modelo == "nemotron":
         payload["chat_template_kwargs"] = {"enable_thinking": True}
         payload["reasoning_effort"] = "medium" if len(pregunta) < 300 else "high"
     else:
@@ -300,9 +304,9 @@ def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
 
 
 @mcp.tool
-def razonar_con_nvidia(pregunta: str, modelo: Literal["kimi", "nemotron", "super"] = "kimi") -> str:
+def razonar_con_nvidia(pregunta: str, modelo: Literal["kimi", "nemotron", "super", "minimax"] = "kimi") -> str:
     """Obtiene una segunda opinión sobre razonamiento o programación mediante
-    NVIDIA NIM. Selecciona kimi (Kimi K3.1 Pro) nemotron (Nemotron 3 Ultra) o super (Nemotron 3.5 Super VL).
+    NVIDIA NIM. Selecciona kimi (Kimi K3.1 Pro) nemotron (Nemotron 3 Ultra) super (Nemotron 3.5 Super VL) o minimax (MiniMax M3.1 Flash).
     Utiliza solo cuando el usuario solicita comparar; no envía claves ni datos
     privados sin autorización y no accede automáticamente a la web.
     """
