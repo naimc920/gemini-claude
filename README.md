@@ -10,7 +10,7 @@ Servidor MCP personal con exactamente dos herramientas. No utiliza Gemini, Kimi 
 No suba las claves a GitHub. No se activan servicios de pago.
 
 ## Herramientas
-- `investigar_en_internet(pregunta)`: busca fuentes web públicas usando Tavily; no llama a un modelo de IA. Devuelve URLs y extractos que deben comprobarse.
+- `investigar_en_internet(pregunta)`: busca fuentes web públicas usando Tavily; las consultas de precio actual BTC/USD o BTC/MXN usan una cotización spot pública de Coinbase sin clave adicional. No llama a un modelo de IA. Devuelve URLs y extractos que deben comprobarse.
 - `razonar_con_nvidia(pregunta, modelo="super")`: una consulta a Nemotron 3.5 Super VL (`super`) o Inkling 2 Small (`inkling`) para razonar o programar, sin búsqueda web automática.
 
 Cada llamada es independiente. No se envían datos privados o secretos sin permiso. No se realizan reintentos automáticos ni se cambia de proveedor.

@@ -23,6 +23,8 @@ class ServerTests(unittest.TestCase):
         self.assertIn('42',out)
         self.assertNotIn('hidden',out)
         self.assertEqual(http.call_args.kwargs['payload']['model'],'nvidia/nemotron-3.5-super-vl-120b-a12b')
+        self.assertEqual(http.call_args.kwargs['payload']['messages'][-1]['content'],'17+25')
+        self.assertEqual(http.call_args.kwargs['payload']['reasoning_effort'],'low')
         http.assert_called_once()
     @patch.object(server,'NVIDIA_API_KEY','fake')
     @patch.object(server,'_json_http')
@@ -47,5 +49,18 @@ class ServerTests(unittest.TestCase):
         http.assert_called_once()
     def test_only_enabled_models(self):
         self.assertEqual(list(server.NVIDIA_MODELS),['super','inkling'])
+
+    @patch.object(server,'_json_http')
+    def test_spot(self,http):
+        http.return_value={'data':{'currency':'USD','amount':'49240.00'}}
+        out=server._precio_btc_actual('Precio actual de Bitcoin en USD')
+        self.assertIn('49240.00 USD',out)
+        self.assertIn('Hora de consulta UTC',out)
+        self.assertIn('api.coinbase.com/v2/prices/BTC-USD/spot',out)
+        http.assert_called_once()
+    @patch.object(server,'_json_http')
+    def test_historical_avoids_spot(self,http):
+        self.assertIsNone(server._precio_btc_actual('Precio de Bitcoin ayer y hoy'))
+        http.assert_not_called()
 
 if __name__=='__main__':unittest.main()
