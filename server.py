@@ -22,7 +22,6 @@ NVIDIA_MODELS = {
     "nemotron": "nvidia/nemotron-3-ultra-550b-a55b",
     "super": "nvidia/nemotron-3.5-super-vl-120b-a12b",
     "minimax": "minimaxai/minimax-m3.1-flash",
-    "glm": "z-ai/glm-5.3-flash",
 }
 RESEARCH_PREFIX = "[INVESTIGAR_WEB]"
 
@@ -260,7 +259,7 @@ def _catalogo_nvidia(modelo):
 
 def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
     if modelo not in NVIDIA_MODELS:
-        return "Modelo no válido: seleccione kimi, nemotron, super, minimax o glm."
+        return "Modelo no válido: seleccione kimi, nemotron, super o minimax."
     if not pregunta.strip():
         return "Introduzca una pregunta."
     if not NVIDIA_API_KEY:
@@ -278,8 +277,6 @@ def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
     if modelo == "minimax":
         # Configuración de la llamada documentada por NVIDIA; razonamiento predeterminado.
         payload.update({"temperature": 1.0, "top_p": 0.95, "max_tokens": 16384})
-    elif modelo == "glm":
-        payload.update({"temperature": 0.5, "top_p": 1, "frequency_penalty": 0, "presence_penalty": 0, "seed": 0})
     elif modelo == "nemotron":
         payload["chat_template_kwargs"] = {"enable_thinking": True}
         payload["reasoning_effort"] = "medium" if len(pregunta) < 300 else "high"
@@ -307,9 +304,9 @@ def _nvidia(pregunta: str, modelo: str = "kimi") -> str:
 
 
 @mcp.tool
-def razonar_con_nvidia(pregunta: str, modelo: Literal["kimi", "nemotron", "super", "minimax", "glm"] = "kimi") -> str:
+def razonar_con_nvidia(pregunta: str, modelo: Literal["kimi", "nemotron", "super", "minimax"] = "kimi") -> str:
     """Obtiene una segunda opinión sobre razonamiento o programación mediante
-    NVIDIA NIM. Selecciona kimi (Kimi K3.1 Pro) nemotron (Nemotron 3 Ultra) super (Nemotron 3.5 Super VL) minimax (MiniMax M3.1 Flash) o glm (GLM 5.3 Flash, candidato de laboratorio).
+    NVIDIA NIM. Selecciona kimi (Kimi K3.1 Pro) nemotron (Nemotron 3 Ultra) super (Nemotron 3.5 Super VL) o minimax (MiniMax M3.1 Flash).
     Utiliza solo cuando el usuario solicita comparar; no envía claves ni datos
     privados sin autorización y no accede automáticamente a la web.
     """
