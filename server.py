@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 SECRET = os.environ["MCP_SECRET"]
 NVIDIA_KEY = os.getenv("NVIDIA_API_KEY", "").strip()
 TAVILY_KEY = os.getenv("TAVILY_API_KEY", "").strip()
-MODELOS = {"glm": "z-ai/glm-5.3-flash", "lightning": "nvidia/nemotron-3.5-lightning-30b-a3b", "minimax": "minimaxai/minimax-m3.1-flash"}
+MODELOS = {"glm": "z-ai/glm-5.3-flash", "lightning": "nvidia/nemotron-3.5-lightning-30b-a3b", "minimax": "minimaxai/minimax-m3.1-flash", "laguna": "poolside/laguna-xs-2.1", "inkling_mini": "thinkingmachines/inkling-2-mini"}
 
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -33,7 +33,7 @@ def _tavily(pregunta):
     return [{"title":str(x.get("title",""))[:220],"url":str(x.get("url",""))[:2000],"content":str(x.get("content",""))[:1800]} for x in raw.get("results",[]) if isinstance(x,dict) and str(x.get("url","")).startswith("https://")][:4]
 
 
-def _probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax"] = "glm", investigar: bool = False) -> str:
+def _probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax", "laguna", "inkling_mini"] = "glm", investigar: bool = False) -> str:
     """Prueba individual de un candidato gratuito aprobado. Solo investiga web
     con Tavily si investigar=true y la pregunta es pública; no accede a producción."""
     if modelo not in MODELOS or not pregunta.strip() or len(pregunta)>12000:
@@ -54,6 +54,14 @@ def _probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax"]
     if modelo == "minimax":
         payload.update({"temperature": 1, "top_p": 0.95, "max_tokens": 16384, "seed": 0})
         for field in ("frequency_penalty", "presence_penalty"):
+            payload.pop(field, None)
+    elif modelo == "laguna":
+        payload.update({"temperature": 1, "top_p": 0.95, "max_tokens": 8192})
+        for field in ("frequency_penalty", "presence_penalty", "seed"):
+            payload.pop(field, None)
+    elif modelo == "inkling_mini":
+        payload.update({"temperature": 1, "top_p": 1, "max_tokens": 8192, "reasoning_effort": "high"})
+        for field in ("frequency_penalty", "presence_penalty", "seed"):
             payload.pop(field, None)
     elif modelo == "lightning":
         payload.update({"temperature": 1, "top_p": 0.95, "max_tokens": 16384, "chat_template_kwargs": {"enable_thinking": True}, "reasoning_budget": 16384})
@@ -91,7 +99,7 @@ _LOCK=Lock()
 _JOBS={}
 
 @mcp.tool
-def probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax"] = "glm", investigar: bool = False) -> str:
+def probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax", "laguna", "inkling_mini"] = "glm", investigar: bool = False) -> str:
     """Inicia una prueba individual sin web por defecto; investigar=true usa Tavily.
     Si el estado es pendiente, consultar_prueba recupera el mismo trabajo sin duplicarlo."""
     if modelo not in MODELOS or not pregunta.strip() or len(pregunta)>12000:
