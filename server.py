@@ -153,7 +153,7 @@ def _imagen_valida(data: str) -> bool:
             (match.group(1)=="webp" and raw.startswith(b"RIFF") and raw[8:12]==b"WEBP"))
 
 
-def _nvidia(pregunta: str, modelo: str = "super", imagen: str | None = None, *, timeout=450, longitud_original=None) -> str:
+def _nvidia(pregunta: str, modelo: str = "super", imagen: str | None = None, *, timeout=450, longitud_original=None, max_salida=None) -> str:
     if modelo not in NVIDIA_MODELS:
         return "Modelo no válido: seleccione super o super_2."
     if not pregunta.strip():
@@ -178,7 +178,7 @@ def _nvidia(pregunta: str, modelo: str = "super", imagen: str | None = None, *, 
             {"role": "user", "content": contenido},
         ],
         "stream": False,
-        "max_tokens": 4096 if longitud < 300 else 16384,
+        "max_tokens": max_salida if max_salida in (4096, 16384) else (4096 if longitud < 300 else 16384),
     }
     payload["reasoning_effort"] = "low" if longitud < 300 else "high"
     try:
@@ -224,14 +224,14 @@ def _status(answer):
     return match.group(1) if match else "no_evaluable"
 
 
-def _run_model(pregunta, modelo="super", imagen=None, longitud_original=None):
+def _run_model(pregunta, modelo="super", imagen=None, longitud_original=None, max_salida=None):
     start = time.monotonic()
     attempts = 0
     while True:
         attempts += 1
         remaining = max(0.01, _MODEL_BUDGET - (time.monotonic() - start))
         try:
-            answer = _nvidia(pregunta, modelo, imagen, timeout=remaining, **({"longitud_original": longitud_original} if longitud_original is not None else {}))
+            answer = _nvidia(pregunta, modelo, imagen, timeout=remaining, **({"longitud_original": longitud_original} if longitud_original is not None else {}), **({"max_salida": max_salida} if max_salida is not None else {}))
         except (OSError, HTTPException) as exc:
             logger.warning("Fallo de transporte NVIDIA (%s): %s", modelo, type(exc).__name__)
             answer = f"ERROR NVIDIA RED ({modelo}): conexión interrumpida durante la respuesta."
@@ -374,7 +374,7 @@ def _dirigir_agentes(pregunta: str, tarea_1: str = "", tarea_2: str = "", *, pro
         tarea=tareas[modelo]
         prompt="Resuelve exclusivamente esta subtarea. Devuelve un resultado final conciso y comprobable.\n"+tarea
         try:
-            result = _run_model(prompt, modelo, longitud_original=max(len(pregunta),len(tarea)) if explicito else len(pregunta))
+            result = _run_model(prompt, modelo, longitud_original=max(len(pregunta),len(tarea)) if explicito else len(pregunta), max_salida=16384)
         except Exception as exc:
             logger.warning("Error controlado al consultar %s: %s", modelo, type(exc).__name__)
             result = "No se pudo completar la consulta."
