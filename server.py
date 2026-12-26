@@ -225,7 +225,7 @@ def _equipo(pregunta, investigar):
         "segundos":round(time.monotonic()-inicio,2)},ensure_ascii=False)
 
 
-def _equipo_dividido(tarea_nemotron: str, tarea_inkling: str):
+def _equipo_dividido(tarea_nemotron: str, tarea_segundo: str, segundo: str = "inkling"):
     """Cada agente recibe una subtarea autocontenida y distinta; el director reúne los resultados."""
     inicio=time.monotonic()
     def run(tarea,model):
@@ -233,13 +233,13 @@ def _equipo_dividido(tarea_nemotron: str, tarea_inkling: str):
         return json.loads(_probar_agente(prompt,model,False,tiempo=240,longitud_original=len(tarea)))
     with ThreadPoolExecutor(max_workers=2) as pool:
         fs=pool.submit(run,tarea_nemotron,"super")
-        fi=pool.submit(run,tarea_inkling,"inkling")
+        fi=pool.submit(run,tarea_segundo,segundo)
         p,rev=fs.result(),fi.result()
     a=p.get("respuesta","") if p.get("motivo_fin")=="stop" else ""
     b=rev.get("respuesta","") if rev.get("motivo_fin")=="stop" else ""
     return json.dumps({"estado":"dos_aportes" if a and b else ("aporte_parcial" if a or b else "sin_respuesta_final"),
-        "modelo":"Nemotron + Inkling","aportes_de_ambos":bool(a and b),
-        "integracion_pendiente_del_director":bool(a or b),"nemotron":p,"inkling":rev,
+        "modelo":"Nemotron + Nemotron" if segundo=="super" else "Nemotron + Inkling","aportes_de_ambos":bool(a and b),
+        "integracion_pendiente_del_director":bool(a or b),"nemotron":p,("nemotron_2" if segundo=="super" else "inkling"):rev,
         "busqueda_tavily":False,"segundos":round(time.monotonic()-inicio,2)},ensure_ascii=False)
 
 
@@ -256,11 +256,11 @@ def probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax", 
     return _iniciar(_probar_agente,pregunta,modelo,investigar)
 
 @mcp.tool
-def probar_equipo_dividido(tarea_nemotron: str, tarea_inkling: str) -> str:
+def probar_equipo_dividido(tarea_nemotron: str, tarea_inkling: str, segundo: Literal["inkling", "super"] = "inkling") -> str:
     """Ejecuta dos subtareas autocontenidas distintas, en paralelo y sin internet. El director verifica y fusiona los aportes; no declara colaboración si falta alguno."""
-    if not tarea_nemotron.strip() or not tarea_inkling.strip() or tarea_nemotron.strip()==tarea_inkling.strip() or max(len(tarea_nemotron),len(tarea_inkling))>12000:
+    if segundo not in ("inkling","super") or not tarea_nemotron.strip() or not tarea_inkling.strip() or tarea_nemotron.strip()==tarea_inkling.strip() or max(len(tarea_nemotron),len(tarea_inkling))>12000:
         return json.dumps({"estado":"entrada_invalida"},ensure_ascii=False)
-    return _iniciar(_equipo_dividido,tarea_nemotron,tarea_inkling)
+    return _iniciar(_equipo_dividido,tarea_nemotron,tarea_inkling,segundo)
 
 def _iniciar(func,*args):
     with _LOCK:
