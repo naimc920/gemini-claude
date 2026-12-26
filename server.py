@@ -35,7 +35,7 @@ def _tavily(pregunta):
     return [{"title":str(x.get("title",""))[:220],"url":str(x.get("url",""))[:2000],"content":str(x.get("content",""))[:1800]} for x in raw.get("results",[]) if isinstance(x,dict) and str(x.get("url","")).startswith("https://")][:4]
 
 
-def _probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax", "laguna", "inkling_mini", "gemma", "qwen", "super", "inkling", "equipo"] = "glm", investigar: bool = False, *, tiempo: int = 450, longitud_original: int = None) -> str:
+def _probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax", "laguna", "inkling_mini", "gemma", "qwen", "super", "inkling", "equipo"] = "glm", investigar: bool = False, *, tiempo: int = 450, longitud_original: int = None, max_salida: int = None) -> str:
     """Prueba individual de un candidato gratuito aprobado. Solo investiga web
     con Tavily si investigar=true y la pregunta es pública; no accede a producción."""
     if modelo not in MODELOS or not pregunta.strip() or len(pregunta)>12000:
@@ -78,6 +78,8 @@ def _probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax",
         payload.update({"temperature": 1, "top_p": 0.95, "max_tokens": 16384, "chat_template_kwargs": {"enable_thinking": True}, "reasoning_budget": 16384})
         for field in ("frequency_penalty", "presence_penalty", "seed"):
             payload.pop(field, None)
+    if modelo=="super" and max_salida in (4096,8192,16384):
+        payload["max_tokens"]=max_salida
     start=time.monotonic()
     out={"modelo":MODELOS[modelo],"intentos":1,"busqueda_tavily":bool(investigar),"fuentes":[{"titulo":f["title"],"url":f["url"]} for f in fuentes]}
     try:
@@ -230,7 +232,7 @@ def _equipo_dividido(tarea_nemotron: str, tarea_segundo: str, segundo: str = "in
     inicio=time.monotonic()
     def run(tarea,model):
         prompt="Resuelve exclusivamente esta tarea, de forma concisa y verificable. No uses internet.\n"+tarea
-        return json.loads(_probar_agente(prompt,model,False,tiempo=240,longitud_original=len(tarea)))
+        return json.loads(_probar_agente(prompt,model,False,tiempo=450 if segundo=="super" else 240,longitud_original=len(tarea),max_salida=16384 if segundo=="super" and len(tarea)>=300 else None))
     with ThreadPoolExecutor(max_workers=2) as pool:
         fs=pool.submit(run,tarea_nemotron,"super")
         fi=pool.submit(run,tarea_segundo,segundo)
@@ -257,7 +259,7 @@ def probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax", 
 
 @mcp.tool
 def probar_equipo_dividido(tarea_nemotron: str, tarea_inkling: str, segundo: Literal["inkling", "super"] = "inkling") -> str:
-    """Ejecuta dos subtareas autocontenidas distintas, en paralelo y sin internet. El director verifica y fusiona los aportes; no declara colaboración si falta alguno."""
+    """Ejecuta dos subtareas autocontenidas distintas en paralelo y sin internet. Modo dos Super VL: presupuesto 16384 tokens para tareas largas. El director verifica y fusiona los aportes; no declara colaboración si falta alguno."""
     if segundo not in ("inkling","super") or not tarea_nemotron.strip() or not tarea_inkling.strip() or tarea_nemotron.strip()==tarea_inkling.strip() or max(len(tarea_nemotron),len(tarea_inkling))>12000:
         return json.dumps({"estado":"entrada_invalida"},ensure_ascii=False)
     return _iniciar(_equipo_dividido,tarea_nemotron,tarea_inkling,segundo)
