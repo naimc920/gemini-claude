@@ -117,6 +117,44 @@ class ServerTests(unittest.TestCase):
         self.assertIn('respuestas_recibidas',data)
         call.assert_called_once()
 
+    @patch.object(server,'_nvidia')
+    def test_exception_is_reported_in_metrics(self, call):
+        call.side_effect=RuntimeError('private error details')
+        out=server._run_model('q','inkling')
+        self.assertIn('estado: INTERNO',out)
+        self.assertNotIn('private error details',out)
+        f=server.estado_agentes.fn if hasattr(server.estado_agentes,'fn') else server.estado_agentes
+        self.assertIn('INTERNO',f())
+        call.assert_called_once()
+
+    def test_partial_result_survives_pending(self):
+        from threading import Event
+        gate = Event()
+        fast = Event()
+        def fake(q, model, *args, **kwargs):
+            if model == "inkling":
+                gate.wait(timeout=1)
+                return "Modelo: inkling\n\n43"
+            fast.set()
+            return "Modelo: super\n\n43"
+        with patch.object(server,'_nvidia',side_effect=fake) as call, patch.object(server,'_POLL_WAIT',0.01):
+            try:
+                start=server.dirigir_agentes.fn if hasattr(server.dirigir_agentes,'fn') else server.dirigir_agentes
+                poll=server.consultar_progreso.fn if hasattr(server.consultar_progreso,'fn') else server.consultar_progreso
+                out=start('31+12')
+                job = out.split('consulta_id: ')[1].splitlines()[0]
+                self.assertTrue(fast.wait(0.5))
+                text=poll(job)
+                self.assertIn('PENDIENTE',text)
+                self.assertIn('RESULTADOS PARCIALES',text)
+                self.assertIn('Modelo: super',text)
+                gate.set()
+                with patch.object(server,'_POLL_WAIT',1):
+                    self.assertIn('Modelo: inkling',poll(job))
+                self.assertEqual(call.call_count,2)
+            finally:
+                gate.set()
+
     def test_only_enabled_models(self):
         self.assertEqual(list(server.NVIDIA_MODELS),['super','inkling'])
 
@@ -131,7 +169,7 @@ class ServerTests(unittest.TestCase):
         f = server.dirigir_agentes.fn if hasattr(server.dirigir_agentes,'fn') else server.dirigir_agentes
         out = f('Public test')
         self.assertLess(out.index('1. Inkling'), out.index('2. Nemotron'))
-        self.assertIn('No se pudo completar', out)
+        self.assertIn('ERROR NVIDIA INTERNO', out)
         self.assertIn('43',out)
         self.assertIn('director',out)
         self.assertNotIn('private details',out)
