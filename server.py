@@ -60,7 +60,7 @@ def _probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax",
         for field in ("frequency_penalty", "presence_penalty", "seed"):
             payload.pop(field, None)
     elif modelo == "inkling_mini":
-        payload.update({"temperature": 1, "top_p": 1, "max_tokens": 8192, "reasoning_effort": "high"})
+        payload.update({"temperature": 1, "top_p": 1, "max_tokens": 16384, "reasoning_effort": "high"})
         for field in ("frequency_penalty", "presence_penalty", "seed"):
             payload.pop(field, None)
     elif modelo == "lightning":
