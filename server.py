@@ -2,6 +2,10 @@ import os
 import json
 import time
 import logging
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+from uuid import uuid4
+import re
 from typing import Literal
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
@@ -29,8 +33,7 @@ def _tavily(pregunta):
     return [{"title":str(x.get("title",""))[:220],"url":str(x.get("url",""))[:2000],"content":str(x.get("content",""))[:1800]} for x in raw.get("results",[]) if isinstance(x,dict) and str(x.get("url","")).startswith("https://")][:4]
 
 
-@mcp.tool
-def probar_agente(pregunta: str, modelo: Literal["glm"] = "glm", investigar: bool = False) -> str:
+def _probar_agente(pregunta: str, modelo: Literal["glm"] = "glm", investigar: bool = False) -> str:
     """Prueba individual de un candidato gratuito aprobado. Solo investiga web
     con Tavily si investigar=true y la pregunta es pública; no accede a producción."""
     if modelo not in MODELOS or not pregunta.strip() or len(pregunta)>12000:
@@ -52,7 +55,7 @@ def probar_agente(pregunta: str, modelo: Literal["glm"] = "glm", investigar: boo
     out={"modelo":MODELOS[modelo],"intentos":1,"busqueda_tavily":bool(investigar),"fuentes":[{"titulo":f["title"],"url":f["url"]} for f in fuentes]}
     try:
         req=Request("https://integrate.api.nvidia.com/v1/chat/completions",data=json.dumps(payload).encode(),headers={"Authorization":"Bearer "+NVIDIA_KEY,"Content-Type":"application/json","Accept":"application/json"})
-        with build_opener(_NoRedirect()).open(req,timeout=80) as response:
+        with build_opener(_NoRedirect()).open(req,timeout=450) as response:
             raw=json.loads(response.read(1000000))
         choice=raw["choices"][0]
         answer=choice.get("message",{}).get("content")
@@ -74,6 +77,50 @@ def probar_agente(pregunta: str, modelo: Literal["glm"] = "glm", investigar: boo
         out.update({"estado":"error_interno","tipo":type(exc).__name__})
     out["segundos"]=round(time.monotonic()-start,2)
     return json.dumps(out,ensure_ascii=False)
+
+_POOL=ThreadPoolExecutor(max_workers=1)
+_LOCK=Lock()
+_JOBS={}
+
+@mcp.tool
+def probar_agente(pregunta: str, modelo: Literal["glm"] = "glm", investigar: bool = False) -> str:
+    """Inicia una prueba individual sin web por defecto; investigar=true usa Tavily.
+    Si el estado es pendiente, consultar_prueba recupera el mismo trabajo sin duplicarlo."""
+    if modelo not in MODELOS or not pregunta.strip() or len(pregunta)>12000:
+        return json.dumps({"estado":"entrada_invalida"},ensure_ascii=False)
+    with _LOCK:
+        now=time.monotonic()
+        for k,(created,future) in list(_JOBS.items()):
+            if future.done() and now-created>1800:
+                del _JOBS[k]
+        if any(not future.done() for _,future in _JOBS.values()):
+            return json.dumps({"estado":"ocupado","nota":"No se envió una segunda consulta"})
+        for k in list(_JOBS):
+            if len(_JOBS)<16:break
+            if _JOBS[k][1].done():del _JOBS[k]
+        ident=uuid4().hex
+        future=_POOL.submit(_probar_agente,pregunta,modelo,investigar)
+        _JOBS[ident]=(now,future)
+    return _recuperar(ident,now,future)
+
+def _recuperar(ident,created,future):
+    try:
+        return future.result(timeout=25)
+    except TimeoutError:
+        return json.dumps({"estado":"pendiente","consulta_id":ident,"segundos":round(time.monotonic()-created,1),"nota":"Recupera el mismo identificador, sin reenviar la consulta."})
+    except Exception as exc:
+        return json.dumps({"estado":"error_interno","tipo":type(exc).__name__,"segundos":round(time.monotonic()-created,1)})
+
+@mcp.tool
+def consultar_prueba(consulta_id: str) -> str:
+    """Recupera prueba existente; no llama de nuevo a NVIDIA ni a Tavily."""
+    if not re.fullmatch(r"[a-f0-9]{32}",consulta_id):
+        return json.dumps({"estado":"id_invalido"})
+    with _LOCK:
+        entry=_JOBS.get(consulta_id)
+    if entry is None:
+        return json.dumps({"estado":"no_encontrada"})
+    return _recuperar(consulta_id,*entry)
 
 if __name__ == "__main__":
     mcp.run(transport="http",host="0.0.0.0",port=int(os.getenv("PORT","8000")),path=f"/{SECRET}/mcp")
