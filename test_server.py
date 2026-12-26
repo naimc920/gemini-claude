@@ -223,6 +223,14 @@ class ServerTests(unittest.TestCase):
 
     @patch.object(server,'NVIDIA_API_KEY','fake')
     @patch.object(server,'_json_http')
+    def test_duo_short_budget_preserves_low_reasoning(self,http):
+        http.return_value={'choices':[{'finish_reason':'stop','message':{'content':'ok'}}]}
+        server._dirigir_agentes('short','task A','task B')
+        self.assertEqual(http.call_count,2)
+        self.assertTrue(all(c.kwargs['payload']['max_tokens']==16384 and c.kwargs['payload']['reasoning_effort']=='low' for c in http.call_args_list))
+
+    @patch.object(server,'NVIDIA_API_KEY','fake')
+    @patch.object(server,'_json_http')
     def test_length_is_not_final(self,http):
         http.return_value={'choices':[{'finish_reason':'length','message':{'content':'partial'}}]}
         result=server._run_model('complex','super')
