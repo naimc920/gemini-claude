@@ -225,6 +225,24 @@ def _equipo(pregunta, investigar):
         "segundos":round(time.monotonic()-inicio,2)},ensure_ascii=False)
 
 
+def _equipo_dividido(tarea_nemotron: str, tarea_inkling: str):
+    """Cada agente recibe una subtarea autocontenida y distinta; el director reúne los resultados."""
+    inicio=time.monotonic()
+    def run(tarea,model):
+        prompt="Resuelve exclusivamente esta tarea, de forma concisa y verificable. No uses internet.\n"+tarea
+        return json.loads(_probar_agente(prompt,model,False,tiempo=240,longitud_original=len(tarea)))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        fs=pool.submit(run,tarea_nemotron,"super")
+        fi=pool.submit(run,tarea_inkling,"inkling")
+        p,rev=fs.result(),fi.result()
+    a=p.get("respuesta","") if p.get("motivo_fin")=="stop" else ""
+    b=rev.get("respuesta","") if rev.get("motivo_fin")=="stop" else ""
+    return json.dumps({"estado":"dos_aportes" if a and b else ("aporte_parcial" if a or b else "sin_respuesta_final"),
+        "modelo":"Nemotron + Inkling","aportes_de_ambos":bool(a and b),
+        "integracion_pendiente_del_director":bool(a or b),"nemotron":p,"inkling":rev,
+        "busqueda_tavily":False,"segundos":round(time.monotonic()-inicio,2)},ensure_ascii=False)
+
+
 _POOL=ThreadPoolExecutor(max_workers=1)
 _LOCK=Lock()
 _JOBS={}
@@ -235,6 +253,16 @@ def probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax", 
     Si el estado es pendiente, consultar_prueba recupera el mismo trabajo sin duplicarlo."""
     if modelo not in MODELOS or not pregunta.strip() or len(pregunta)>12000:
         return json.dumps({"estado":"entrada_invalida"},ensure_ascii=False)
+    return _iniciar(_probar_agente,pregunta,modelo,investigar)
+
+@mcp.tool
+def probar_equipo_dividido(tarea_nemotron: str, tarea_inkling: str) -> str:
+    """Ejecuta dos subtareas autocontenidas distintas, en paralelo y sin internet. El director verifica y fusiona los aportes; no declara colaboración si falta alguno."""
+    if not tarea_nemotron.strip() or not tarea_inkling.strip() or tarea_nemotron.strip()==tarea_inkling.strip() or max(len(tarea_nemotron),len(tarea_inkling))>12000:
+        return json.dumps({"estado":"entrada_invalida"},ensure_ascii=False)
+    return _iniciar(_equipo_dividido,tarea_nemotron,tarea_inkling)
+
+def _iniciar(func,*args):
     with _LOCK:
         now=time.monotonic()
         for k,(created,future) in list(_JOBS.items()):
@@ -246,7 +274,7 @@ def probar_agente(pregunta: str, modelo: Literal["glm", "lightning", "minimax", 
             if len(_JOBS)<16:break
             if _JOBS[k][1].done():del _JOBS[k]
         ident=uuid4().hex
-        future=_POOL.submit(_probar_agente,pregunta,modelo,investigar)
+        future=_POOL.submit(func,*args)
         _JOBS[ident]=(now,future)
     return _recuperar(ident,now,future)
 
